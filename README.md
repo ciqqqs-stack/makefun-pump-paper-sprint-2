@@ -22,15 +22,49 @@ Coins that complete in the first 10 slots via a ~35 SOL whale buy are
 already at the maximum price by the time any bot can act, so the run-up
 filter (at most 3x the create price) keeps us out of those.
 
-- **Entry:** age 2–30 slots, >= 3 distinct buyers, real SOL reserve >= 3 SOL,
-  one wallet's cumulative buys >= 7 SOL, price 0.95–3x the create price,
-  creator has not sold, net flow still positive.
-- **Size:** 0.08 SOL per coin (the 1%-of-real-reserve per-reply cap is what
-  actually limits size), one entry per coin, no adds.
-- **Exits:** no partial take-profit (it cost ~60% of the profit in testing),
-  −50% stop, trailing stop that arms at +100% and gives back 50% from the
-  peak, 600-slot hold limit, out at once when the creator sells. A coin that
-  completes is closed by the replay at the final reserves.
+The idea in one sentence: a lone big buyer is the only entry-time evidence
+that survives honest backtesting, so we pay a small, fixed stake for a
+ticket on every coin that shows one, and we let the few that complete pay
+for the many that fade. Everything else in the strategy exists to protect
+that asymmetry — wide stops so ordinary noise cannot shake us out, no early
+profit-taking so a completer can actually pay 5–10x, and a hard hold limit
+so dead money does not sit forever. The bot never chases a coin that has
+already run to the ceiling, never buys after the creator has sold, and
+never adds to a position: one entry per coin, one stake, one outcome.
+
+### Entry rules
+
+- **Age:** 2–30 slots since creation. Younger than 2 slots the whale has
+  not had time to show; older than 30 the move, if any, is already priced in.
+- **Whale:** one non-creator wallet's cumulative buys >= 7 SOL. This is the
+  core signal — a single committed buyer, not a crowd of small ones.
+- **Crowd:** at least 3 distinct buyers, and at least 5 distinct buyers in
+  the recent-flow window, so the coin has some real interest behind it.
+- **Reserves:** real SOL reserve between 3 and 90 SOL — enough liquidity to
+  trade, not so much that the coin is already mature.
+- **Price:** 0.95–3x the create price. Below 0.95x the coin is already
+  decaying; above 3x the easy move is gone and the ceiling is near.
+- **Cleanliness:** the creator must not have sold, selling must not exceed
+  buying, and no single non-creator sell may be large against reserves.
+- **Flow:** net flow over the last 30 slots must still be positive.
+
+### Size
+
+0.08 SOL per coin (the 1%-of-real-reserve per-reply cap is what actually
+limits size), one entry per coin, no adds.
+
+### Exit rules
+
+- **No partial take-profit** — selling half at 2x cost ~60% of the profit
+  in testing, so the bot holds the whole position for the big move.
+- **Stop:** −50% against cost (fees included). Wide on purpose: most coins
+  drift down slowly, and a tight stop just locks in noise.
+- **Trailing stop:** arms at +100% over cost and exits on a 50% give-back
+  from the peak value, so a completer that tops out still banks most of it.
+- **Hold limit:** 600 slots, then out regardless of price.
+- **Creator sell:** exit at once if the creator sells while we hold.
+- **Stale coin:** exit if no trade has hit the coin for 300 slots.
+- A coin that completes is closed by the replay at the final reserves.
 
 ## Local results (dev window, `grade-local`)
 
@@ -59,6 +93,19 @@ previous entry for the same format (honest-launch sniper) scored
 −0.77 SOL on this dev window; the house sniper, momentum and reversion
 baselines score −0.49, −9.39 and −3.91 SOL here.
 
+### Risk notes
+
+- **Concentration:** the top 3 coins made 85% of the gains; without them
+  the dev PnL is −0.41 SOL. One missing completer swings the result.
+- **Stress fragility:** every variant tested loses money on the median
+  rebuilt copy (this one: −0.28 SOL). The edge is real but window-specific.
+- **Fees are small:** 0.064 SOL curve fees + 0.006 SOL tx fees on the dev
+  window; doubling fees still leaves +0.75 SOL.
+- **Drawdown is contained:** 3.0% max drawdown on dev, far under the 50%
+  guardrail, because the stake is small and the stop is wide but finite.
+- **No leverage, no martingale:** every coin risks the same 0.08 SOL, so
+  a bad window costs a bounded amount and cannot spiral.
+
 ## Run it
 
 ```sh
@@ -79,6 +126,16 @@ From the kit directory:
 node cli/makefun.mjs grade-local --kit . --bot /path/to/pump-paper-sprint-2 --driver process
 node cli/makefun.mjs grade-local --kit . --bot /path/to/pump-paper-sprint-2 --driver process --stress
 ```
+
+`grade-local` replays the bot twice over the dev window and prints the net
+PnL, the win rate, the drawdown, and how much of the profit the top 3 coins
+contributed. `--stress` rebuilds the window into fresh copies and reports
+the median, p10 and p90 — the honest view of how much the score depends on
+this window's particular coins. Expect the dev number near +0.83 SOL and
+the stress median near −0.28 SOL; that gap is the known shape of this
+strategy, not a bug. A refactor that moves the dev score by more than a few
+hundredths of a SOL, or changes the coin count, means a rule changed by
+accident — check the diff before trusting it.
 
 ---
 
